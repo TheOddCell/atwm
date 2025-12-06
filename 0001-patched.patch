@@ -1,0 +1,89 @@
+From 42fa70ca63e6a34a72aeba4f34f4a6055c54ff1e Mon Sep 17 00:00:00 2001
+From: TheOddCell <rayfb.to.1@gmail.com>
+Date: Sat, 6 Dec 2025 16:05:14 -0500
+Subject: [PATCH] patched
+
+---
+ tinywl/tinywl.c | 52 ++++++++++++++++++++++++++++++++++++++++++++-----
+ 1 file changed, 47 insertions(+), 5 deletions(-)
+
+diff --git a/tinywl/tinywl.c b/tinywl/tinywl.c
+index 89837b4f..fc48b8df 100644
+--- a/tinywl/tinywl.c
++++ b/tinywl/tinywl.c
+@@ -179,10 +179,24 @@ static bool handle_keybinding(struct tinywl_server *server, xkb_keysym_t sym) {
+ 	 * This function assumes Alt is held down.
+ 	 */
+ 	switch (sym) {
+-	case XKB_KEY_Escape:
+-		wl_display_terminate(server->wl_display);
+-		break;
+-	case XKB_KEY_F1:
++	case XKB_KEY_F4:
++                    if (wl_list_empty(&server->toplevels))
++                        break; // no windows to close
++                    struct tinywl_toplevel *focused_toplevel = NULL;
++                    // Find the currently focused toplevel
++                    if (server->seat->keyboard_state.focused_surface) {
++                        struct wlr_surface *surf = server->seat->keyboard_state.focused_surface;
++                        focused_toplevel = surf->data; // make sure you stored tinywl_toplevel in surf->data
++                    }
++                    // Fallback: if nothing focused, pick the last window
++                    if (!focused_toplevel) {
++                        focused_toplevel = wl_container_of(server->toplevels.prev, focused_toplevel, link);
++                    }
++                    // Close it
++                    if (focused_toplevel)
++                        wlr_xdg_toplevel_send_close(focused_toplevel->xdg_toplevel);
++                    break;
++	case XKB_KEY_Tab:
+ 		/* Cycle to the next toplevel */
+ 		if (wl_list_length(&server->toplevels) < 2) {
+ 			break;
+@@ -197,6 +211,27 @@ static bool handle_keybinding(struct tinywl_server *server, xkb_keysym_t sym) {
+ 	return true;
+ }
+ 
++static bool handle_keybinding_logo(struct tinywl_server *server, xkb_keysym_t sym) {
++        /*
++         * Here we handle compositor keybindings. This is when the compositor is
++         * processing keys, rather than passing them on to the client for its own
++         * processing.
++         *
++         * This function assumes Super is held down.
++         */
++        switch (sym) {
++        case XKB_KEY_F4:
++                wl_display_terminate(server->wl_display);
++                break;
++        case XKB_KEY_Return:
++                system("kitty &");
++                break;
++        default:
++                return false;
++        }
++        return true;
++}
++
+ static void keyboard_handle_key(
+ 		struct wl_listener *listener, void *data) {
+ 	/* This event is raised when a key is pressed or released. */
+@@ -223,7 +258,14 @@ static void keyboard_handle_key(
+ 			handled = handle_keybinding(server, syms[i]);
+ 		}
+ 	}
+-
++        if ((modifiers & WLR_MODIFIER_LOGO) &&
++                        event->state == WL_KEYBOARD_KEY_STATE_PRESSED) {
++                /* If alt is held down and this button was _pressed_, we attempt to
++                 * process it as a compositor keybinding. */
++                for (int i = 0; i < nsyms; i++) {
++                        handled = handle_keybinding_logo(server, syms[i]);
++                }
++        }
+ 	if (!handled) {
+ 		/* Otherwise, we pass it along to the client. */
+ 		wlr_seat_set_keyboard(seat, keyboard->wlr_keyboard);
+-- 
+2.52.0
+
